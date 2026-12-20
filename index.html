@@ -20,24 +20,25 @@ function samplePrice(i,k){
 function rates(i){
   return quotes[quoteKey(i)] || rateLabels.map((_,k)=>samplePrice(i,k))
 }
-function compareRates(){
+function compareRates(onlyLiked=favorites){
   return resorts.map(([name],i)=>{
     const values=rates(i), entered=!!quotes[quoteKey(i)]
     const separate=bundles[product].reduce((sum,k)=>sum+values[k],0)
     const unit=values[product]
     return {i,name,values,entered,unit,total:unit*(party+1),difference:(separate-unit)*(party+1)}
-  }).filter(x=>(!favorites||liked.includes(x.i))&&(!quotesOnly||x.entered)).sort((a,b)=>a.total-b.total)
+  }).filter(x=>(!onlyLiked||liked.includes(x.i))&&(!quotesOnly||x.entered)).sort((a,b)=>a.total-b.total)
 }
 function setRates(event,i){
   event.preventDefault()
   quotes[quoteKey(i)]=rateLabels.map((_,k)=>Number(event.target.elements['rate'+k].value))
   render()
 }
+function tripFields(){return field('상품',rateLabels,product,'product')+field('방문일',days,day,'day')+field('이용 시간',hours,duration,'duration')+
+    field('인원',Array.from({length:20},(_,i)=>(i+1)+'명'),party,'party')}
 function prices(){
   const rows=compareRates()
   const settings='<section><div class="row between"><h2>리프트권과 패키지 비교</h2><span class="tag">성인 기준 · 총액 낮은 순</span></div><div class="grid">'+
-    field('상품',rateLabels,product,'product')+field('방문일',days,day,'day')+field('이용 시간',hours,duration,'duration')+
-    field('인원',Array.from({length:20},(_,i)=>(i+1)+'명'),party,'party')+
+    tripFields()+
     field('스키장',['전체','찜한 곳만'],favorites,'favorites')+field('가격 출처',['예시 포함','직접 입력만'],quotesOnly,'quotesOnly')+
     '</div><p>실시간 판매가가 아닙니다. 각 스키장에서 확인한 1인 요금을 아래에 입력해 비교하세요.</p><small>입력값은 종목·방문일 구분·이용 시간별로 관리하며 새로고침하면 사라집니다.</small></section>'
   if(!rows.length)return settings+'<section>조건에 맞는 요금이 없습니다. '+btn('전체 요금 보기','favorites=quotesOnly=0;render()')+'</section>'
@@ -54,12 +55,17 @@ function prices(){
 }
 
 function rank(){
-return resorts.map((r,i)=>{
+const offers=compareRates(false)
+return offers.map(({i,total,entered})=>{
+const r=resorts[i]
+const pricePoints=total===0?20:20*offers[0].total/total
 let match=picks.filter(j=>r[5].includes(j)),base=20*(w==r[2])+25*(s==r[3])+25*(1-Math.abs(c-r[4])/2)+30*(picks.length?match.length/picks.length:1)
 let near=liked.map(j=>resorts[j]).map(q=>100*([2,3,4].filter(k=>r[k]==q[k]).length/4+r[5].filter(x=>q[5].includes(x)).length/new Set([...r[5],...q[5]]).size/4))
-return {r,i,score:Math.round(near.length?.75*base+.25*Math.max(...near):base),match}
-}).sort((a,b)=>b.score-a.score || (Number(b.r[5].includes(lv<2?2:sport?1:4))-Number(a.r[5].includes(lv<2?2:sport?1:4))))}
-function planner(){return '<section><div class="row between"><h2>어떤 하루를 원하세요?</h2><span class="tag">예시 데이터</span></div><div class="grid">'+field('날씨',weather,w,'w')+field('설질',snow,s,'s')+field('혼잡도',crowd,c,'c')+'</div><div class="row chips">'+fac.map((x,i)=>btn(x,'toggle(picks,'+i+');render()',picks.includes(i))).join('')+'</div><small>날씨 20 · 설질 25 · 혼잡도 25 · 시설 30점. ♥를 누르면 찜한 곳과의 최근접 유사도를 25% 반영합니다.</small></section>'+rank().map(({r,i,score,match},j)=>'<section class="'+(!j?'top':'')+'"><div class="row between"><div><small>'+(j+1)+'위  /  '+r[1]+'</small><h2>'+r[0]+'</h2></div><span class="score">'+score+'점</span></div><div class="row"><b>'+['☀','❄','☁'][r[2]]+' '+weather[r[2]]+' '+r[6]+'°C</b> · '+snow[r[3]]+' · '+crowd[r[4]]+'</div><p>'+r[5].map(k=>match.includes(k)?'<span class="tag">'+fac[k]+'</span>':fac[k]).join('  ')+'</p><div class="row between">'+btn(liked.includes(i)?'♥ 찜 해제':'♡ 찜하기','toggle(liked,'+i+');render()',liked.includes(i))+btn('가격 비교','tab=5;favorites=quotesOnly=0;render();window.scrollTo(0,0)')+btn('연습 경로 설계 →','dest='+i+';tab=1;render()',!j)+'</div><details><summary>조건 수정</summary><div class="grid">'+field('날씨',weather,r[2],'resorts['+i+'][2]')+field('설질',snow,r[3],'resorts['+i+'][3]')+field('혼잡도',crowd,r[4],'resorts['+i+'][4]')+'</div><div class="row chips">'+fac.map((x,k)=>btn(x,'toggle(resorts['+i+'][5],'+k+');render()',r[5].includes(k))).join('')+'</div></details></section>').join('')}
+const preference=near.length ? .75*base+.25*Math.max(...near) : base
+const raw=.8*preference+pricePoints
+return {r,i,score:Math.round(raw),raw,match,total,entered,pricePoints}
+}).sort((a,b)=>b.raw-a.raw || a.total-b.total || (Number(b.r[5].includes(lv<2?2:sport?1:4))-Number(a.r[5].includes(lv<2?2:sport?1:4))))}
+function planner(){const results=rank();return '<section><div class="row between"><h2>어떤 하루를 원하세요?</h2><span class="tag">예시 데이터</span></div><div class="grid">'+field('날씨',weather,w,'w')+field('설질',snow,s,'s')+field('혼잡도',crowd,c,'c')+'</div><div class="row chips">'+fac.map((x,i)=>btn(x,'toggle(picks,'+i+');render()',picks.includes(i))).join('')+'</div><h3>가격 조건</h3><div class="grid">'+tripFields()+field('가격 출처',['예시 포함','직접 입력만'],quotesOnly,'quotesOnly')+'</div><p><small>날씨 16 · 설질 20 · 혼잡도 20 · 시설 24 · 가격 20점. 찜하면 가격 외 80점 중 20점에 찜한 곳과의 유사도를 반영합니다.</small></p><small>최저가는 20점, 두 배 가격은 10점입니다. 가격 비교 탭에서 요금을 입력할 수 있습니다.</small></section>'+(results.length?'':'<section>이 조건에 직접 입력한 요금이 없습니다. '+btn('예시 포함하기','quotesOnly=0;render()')+'</section>')+results.map(({r,i,score,match,total,entered,pricePoints},j)=>'<section class="'+(!j?'top':'')+'"><div class="row between"><div><small>'+(j+1)+'위  /  '+r[1]+'</small><h2>'+r[0]+'</h2></div><span class="score">'+score+'점</span></div><p><b>'+won(total)+'</b> · '+(party+1)+'명 · '+(entered?'직접 입력':'예시 요금')+' <span class="tag">가격 '+Number(pricePoints.toFixed(1))+' / 20점</span></p><div class="row"><b>'+['☀','❄','☁'][r[2]]+' '+weather[r[2]]+' '+r[6]+'°C</b> · '+snow[r[3]]+' · '+crowd[r[4]]+'</div><p>'+r[5].map(k=>match.includes(k)?'<span class="tag">'+fac[k]+'</span>':fac[k]).join('  ')+'</p><div class="row between">'+btn(liked.includes(i)?'♥ 찜 해제':'♡ 찜하기','toggle(liked,'+i+');render()',liked.includes(i))+btn('가격 비교','tab=5;favorites=0;render();window.scrollTo(0,0)')+btn('연습 경로 설계 →','dest='+i+';tab=1;render()',!j)+'</div><details><summary>조건 수정</summary><div class="grid">'+field('날씨',weather,r[2],'resorts['+i+'][2]')+field('설질',snow,r[3],'resorts['+i+'][3]')+field('혼잡도',crowd,r[4],'resorts['+i+'][4]')+'</div><div class="row chips">'+fac.map((x,k)=>btn(x,'toggle(resorts['+i+'][5],'+k+');render()',r[5].includes(k))).join('')+'</div></details></section>').join('')}
 function route(){
 let tracks=['연습장','숲길','능선','정상'],colors=['#168765','#2277cf','#824bc3','#243751'],path=Array.from({length:loops},(_,i)=>Math.max(0,lv-(pace==0?1:pace==1?0:i%2==0?1:0)))
 return '<section><div class="grid">'+field('원정지',resorts.map(r=>r[0]),dest,'dest')+field('선호 코스',['여유롭게','현재 등급 반복','난이도 교차'],pace,'pace')+field('활주 횟수',[1,2,3,4,5,6],loops-1,'loops') .replace('loops=+this.value','loops=1+Number(this.value)')+'</div><p class="sub">모든 원정지에 공통으로 적용하는 가상 순환 코스입니다. 실제 길 안내에는 현장 지도를 이용하세요.</p><svg viewBox="0 0 420 172" width="100%"><rect width="420" height="172" rx="12" fill="#e6f3fe"/><path d="M0 142L110 40 160 81 259 9 420 140V172H0" fill="#c7dff2"/>'+tracks.map((t,i)=>'<g opacity="'+(path.includes(i)?1:.32)+'"><path d="M210 148L'+(42+i*103)+' '+(91-i*23)+'" stroke="#234" stroke-dasharray="4 4"/><path d="M'+(42+i*103)+' '+(91-i*23)+' Q'+(10+i*125)+' 132 210 148" stroke="'+colors[i]+'" stroke-width="5" fill="none"/><text x="'+(42+i*103)+'" y="'+(83-i*23)+'" text-anchor="middle" fill="#133250" font-size="12">'+t+'</text></g>').join('')+'<text x="210" y="166" text-anchor="middle" font-size="12">베이스</text></svg><h3>'+resorts[dest][0]+' · '+sports[sport]+' '+levels[lv]+'</h3>'+path.map((x,i)=>'<div class="line"><b style="color:'+colors[x]+'">'+(i+1)+'회차 · '+levels[x]+'</b>　베이스 → '+(x?String.fromCharCode(65+x)+' 리프트':'무빙워크')+' → '+tracks[x]+' → 베이스</div>').join('')+'<p class="sub">'+(lv<1?'입문은 연습장만 이용하는 구성입니다.':sports[sport]+' 연습 목표 · '+(style==1?'일정한 턴 간격':style==2?'균형과 자세':'속도 조절'))+'</p></section>'}
